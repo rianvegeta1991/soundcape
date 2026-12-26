@@ -511,6 +511,16 @@ const Klang = (function () {
        * und lauten Einzelereignissen (Feuer: leises Brennen, laute Knacker).
        * Ohne sie müsste man die ganze Kulisse so weit absenken, dass das
        * Brennen unhörbar wird – gemessen: Spitze 1,42 bei RMS 0,05. */
+      /* Spitzenbremse.
+       *
+       * Achtung, gemessen: ein DynamicsCompressor ist **keine reine Bremse**.
+       * Er hebt den Pegel zusätzlich an, auch wenn gar nichts geregelt wird –
+       * die Anhebung hängt an der Schwelle:
+       *   -5/8 -> +0,7 dB   -14/8 -> +4,6 dB   -20/5 -> +6,9 dB
+       *   -24/6 -> +9,3 dB  -26/6 -> +10,3 dB  -30/5 -> +11,7 dB
+       * (Kontrolltest: Rauschen weit unter der Schwelle durchschicken.)
+       * Wer hier eine Schwelle ändert, ändert damit auch die Lautstärke der
+       * Kulisse – danach den Ausgleich neu messen. */
       presser: function (schwelle, verhaeltnis) {
         var k = ctx.createDynamicsCompressor();
         k.threshold.value = schwelle === undefined ? -20 : schwelle;
@@ -566,15 +576,20 @@ const Klang = (function () {
       },
 
       // Schicht an den Ausgang hängen (mit Pegel und Stereoposition).
-      raus: function (node, pegel, pan) {
+      /* "an" leitet die Schicht woandershin statt an den Ausgang – etwa in
+       * eine gemeinsame Bremse. Ohne das landet sie **zusätzlich** direkt am
+       * Ausgang, und eine Bremse dahinter bremst nichts mehr (derselbe
+       * Fallstrick wie bei kette(), siehe CLAUDE.md). */
+      raus: function (node, pegel, pan, an) {
         var g = api.v(pegel === undefined ? 1 : pegel);
+        var hin = an || ziel;
         node.connect(g);
         if (stereo && pan) {
           var p = api.reg(ctx.createStereoPanner());
           p.pan.value = Math.max(-1, Math.min(1, pan));
-          g.connect(p); p.connect(ziel);
+          g.connect(p); p.connect(hin);
         } else {
-          g.connect(ziel);
+          g.connect(hin);
         }
         return g;
       },
@@ -1145,10 +1160,16 @@ const Klang = (function () {
       /* Regen auf Laub und tropfendes Schmelzwasser: die einzelnen Aufschläge
        * bleiben hörbar, ohne dass es ein geschlossenes Rauschen wird.
        * Die vorigen Aufnahmen enthielten Menschenstimmen. */
+      /* Spitzenbremse: in den Aufnahmen stecken einzelne Aufschläge, die den
+       * Rest um das Vierfache überragen (gemessen: Spitze 0,82 gegen 0,20 im
+       * 99,9-Perzentil). Ohne Bremse hängt der Pegel der ganzen Kulisse an
+       * diesen Ausreißern – der Nieselregen war dadurch 8 dB zu leise. */
+      var bremse = b.presser(-14, 8);
+      b.raus(bremse, 1.0, 0);
       var a = b.schleife({ probe: 'niesN1', rate: 0.98, pegel: 0, pan: -0.22,
-                           tempoAnteil: 0.25, blende: 3 });
+                           tempoAnteil: 0.25, blende: 3, an: bremse });
       var c = b.schleife({ probe: 'niesN2', rate: 1.03, pegel: 0, pan: 0.24,
-                           tempoAnteil: 0.25, blende: 3 });
+                           tempoAnteil: 0.25, blende: 3, an: bremse });
       if (!a || !c) return;
       b.atem(a, 0.85, 0.12, 0.4);
       b.atem(c, 0.7, 0.10, 0.6);
@@ -1197,8 +1218,13 @@ const Klang = (function () {
     /* ---- Bach (Aufnahmen) ----
      * Anders als der Fluss: kleiner und näher, plätschernd statt rauschend. */
     bach: function (b) {
-      var a = b.schleife({ probe: 'bach1', rate: 0.98, pegel: 0, pan: -0.25, tempoAnteil: 0.25 });
-      var c = b.schleife({ probe: 'bach2', rate: 1.03, pegel: 0, pan: 0.28, tempoAnteil: 0.25 });
+      /* Wie beim Nieselregen: einzelne Spritzer überragen das Plätschern um
+       * ein Vielfaches (0,87 gegen 0,30). Die Bremse nimmt nur diese Spitzen,
+       * damit der Bach überhaupt auf Lautstärke kommt. */
+      var bremse = b.presser(-14, 8);
+      b.raus(bremse, 1.0, 0);
+      var a = b.schleife({ probe: 'bach1', rate: 0.98, pegel: 0, pan: -0.25, tempoAnteil: 0.25, an: bremse });
+      var c = b.schleife({ probe: 'bach2', rate: 1.03, pegel: 0, pan: 0.28, tempoAnteil: 0.25, an: bremse });
       if (!a || !c) return;
       b.atem(a, 2.0, 0.3, 0.5);          // beide Bachaufnahmen sind leise
       b.atem(c, 2.3, 0.35, 0.35);
@@ -1464,8 +1490,11 @@ const Klang = (function () {
          * Steuerkurve (hoehere Bandbreite) macht die Oeffnungen kurz, ohne
          * die Amplituden auseinanderzuziehen. */
         b.mod(tor.gain, b.torLang(rate, 0.45, 2), t[1]);
-        var p = b.raus(tor, 1.0, t[2]);
-        p.connect(bremse);
+        /* Alles geht **durch** die Bremse. Vorher lief die Schicht zusätzlich
+         * unkomprimiert direkt an den Ausgang (raus() ohne Ziel) – die Bremse
+         * bremste damit nichts, und die Spitzen schwankten zwischen zwei
+         * Aufbauten um das Doppelte (roh 0,43 bis 0,89). */
+        var p = b.raus(tor, 1.0, t[2], bremse);
         p.connect(raum.ein);
       });
     },
@@ -1595,20 +1624,50 @@ const Klang = (function () {
     }
   };
 
-  /* Pegelausgleich, damit alle Kulissen ähnlich laut wirken.
-   * Die Werte sind gemessen (OfflineAudioContext, Ziel-RMS 0,09),
-   * nicht geschätzt – nach jeder Klangänderung neu messen. */
+  /* Pegelausgleich, damit alle Kulissen gleich laut *wirken*.
+   *
+   * Bis 1.17 waren die Werte auf gleiches RMS (0,09) gerechnet. Das ist ein
+   * Messwert, kein Hörwert: ein dunkler Drone und helle Grillen mit demselben
+   * RMS sind verschieden laut, weil das Ohr tiefe und sehr hohe Töne schwächer
+   * bewertet. Gemessen lagen die 33 Kulissen bei gleichem Reglerstand
+   * **14,7 dB** auseinander – Nieselregen -27,2, heimische Vögel -12,5.
+   * Deshalb wurde bei jeder Kulisse am Regler nachgestellt.
+   *
+   * Jetzt zielen die Werte auf gleiche **Lautheit nach ITU-R BS.1770-4**
+   * (K-Bewertung, Blockgating), dieselbe Größe, mit der Rundfunk und
+   * Streamingdienste Programme angleichen:
+   *
+   *     ausgleich so, dass die Lautheit bei -19 LUFS liegt,
+   *     begrenzt durch Spitze <= 0,95 und 99,9-Perzentil <= 0,60
+   *
+   * Das Perzentil steht neben der Spitze, weil die Spitze eines zufälligen
+   * Durchlaufs eine Lotterie ist; das Perzentil beschreibt, was das Signal
+   * wirklich tut. Gemessen wird über zwei Aufbauten je 40 s, es zählt der
+   * schlechtere – bei Donner und Glitzern über **180 s**, weil 40 s dort
+   * nur erwischen, wie viele Einschläge zufällig hineinfallen (derselbe
+   * Donner maß über 40 s -25,6 und über 180 s -18,9).
+   *
+   * Nachgemessen stehen 29 der 33 Kulissen in einem Band von 1,1 dB
+   * (-19,3 bis -18,2 LUFS), keine Spitze über 0,95. Drei bleiben unter dem
+   * Ziel, weil ihre Spitzen sonst reißen: Glitzern (-22,8), Nieselregen
+   * (-21,5) und Donner (-21,1). Das sind gerade die sporadischen, bei denen
+   * das auch richtig ist. Gesamtspanne damit 4,6 dB statt 14,7.
+   *
+   * `synthTief` steht bewusst 4 dB über dem Ziel: der tiefe Drone ist auf
+   * ausdrücklichen Wunsch lauter gestellt worden (1.15) und bleibt es.
+   *
+   * Nach jeder Klangänderung neu messen – siehe „Testen" in CLAUDE.md. */
   var AUSGLEICH = {
-    regen: 0.82, niesel: 1.08, strand: 1.22, fluss: 1.73, unterwasser: 1.10, blasen: 1.25,
-    bach: 1.76, moewen: 1.08,
-    feuer: 0.89,
-    wind: 2.09, donner: 0.78, wipfel: 2.02,
-    grillen: 2.60, vogelDe: 1.75, vogelAfrika: 2.33,
-    wal: 1.14, katze: 1.46, bauernhof: 0.56, kamin: 1.14, froesche: 1.80,
-    schnarchen: 0.98, zug: 1.20, strasse: 1.75,
-    schale: 0.94, glocke: 1.03, om: 0.46,
-    synthWarm: 8.20, synthTief: 6.28, synthGlitzer: 0.70, synthSchweb: 7.96,
-    weiss: 0.66, rosa: 0.28, braun: 0.95
+    regen: 0.55, niesel: 1.24, strand: 1.04, fluss: 1.28, unterwasser: 1.12, blasen: 1.01,
+    bach: 1.49, moewen: 0.66,
+    feuer: 0.82,
+    wind: 2.50, donner: 0.90, wipfel: 1.87,
+    grillen: 2.33, vogelDe: 0.90, vogelAfrika: 1.77,
+    wal: 1.56, katze: 1.98, bauernhof: 0.53, kamin: 1.32, froesche: 1.38,
+    schnarchen: 1.25, zug: 1.91, strasse: 1.73,
+    schale: 1.04, glocke: 0.83, om: 0.52,
+    synthWarm: 7.97, synthTief: 6.28, synthGlitzer: 1.45, synthSchweb: 7.43,
+    weiss: 0.40, rosa: 0.26, braun: 0.97
   };
 
   function bauen(id, ziel, opt) {

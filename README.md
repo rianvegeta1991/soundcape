@@ -10,20 +10,27 @@ Adresse oben (`github.io/…`).
 Geräuschkulissen als endlose Hintergrundbeschallung – ein angenehmer Klangteppich, der
 störende Umgebungsgeräusche überdeckt, etwa über eine Bluetooth-Box.
 
-**23 Kulissen in sechs Kategorien**, beliebig mischbar und jede mit eigenem Regler:
+**33 Kulissen in sieben Kategorien**, beliebig mischbar und jede mit eigenem Regler:
 
 | Kategorie | Kulissen |
 |---|---|
-| Wasser | Regen · Strand · Fluss · Unter Wasser · Blubberblasen |
-| Feuer | Lagerfeuer · Feuer (stark knisternd) |
+| Wasser | Regen · Nieselregen · Strand · Fluss · Bach · Unter Wasser · Blubberblasen |
+| Feuer | Lagerfeuer · Kamin |
 | Wind & Wetter | Wind · Donnergrollen · Baumwipfel |
-| Tiere | Grillen · Vögel heimisch · Vögel Tropen · Vögel Afrika · Walgesang · Delfingesang · Katzenschnurren |
-| Menschenwelt | Leises Schnarchen · Zug in der Ferne · Straßengeräusche |
+| Tiere | Grillen · Vögel heimisch · Möwen · Vögel Afrika · Walgesang · Bauernhof · Katzenschnurren · Frösche |
+| Menschenwelt | Leises Schnarchen · Zug in der Ferne · Straßengeräusche · Klangschale · Kirchturmglocke · OM |
+| Synth | Warmes Pad · Tiefer Drone · Glitzern · Schwebung |
 | Rauschen | White Noise · Pink Noise · Brown Noise |
 
 Aus der **Bibliothek** wählst du aus, was auf dem **Pult** liegen soll – dem Hauptbildschirm.
-So bleibt die Ansicht übersichtlich, egal wie viele Kulissen dazukommen.
-Dazu Timer nach Dauer oder Enduhrzeit, mit sanftem Ausblenden.
+So bleibt die Ansicht übersichtlich, egal wie viele Kulissen dazukommen. Jede Kulisse hat
+drei Geschwindigkeiten, und bis zu zehn Mischungen lassen sich als **Favoriten** benennen
+und speichern. Dazu Timer nach Dauer oder Enduhrzeit, mit sanftem Ausblenden.
+
+Alle Kulissen sind auf **gleiche empfundene Lautheit** abgeglichen (nach dem Rundfunkmaß
+LUFS, nicht nach dem bloßen Messwert): derselbe Reglerstand ergibt bei Regen und bei
+Grillen dieselbe Lautstärke. Während der Wiedergabe zeigt jede Kachel ihren tatsächlichen
+Pegel, und nach einer Minute ohne Berührung dunkelt sich der Bildschirm ab.
 
 Jede Kulisse ist für sich allein aufgebaut: hinter den Grillen liegt kein Rauschteppich,
 hinter dem Donner kein Regen. Wer beides will, mischt es selbst.
@@ -46,10 +53,10 @@ zueinander passen – deshalb gibt es keine Schleife, die sich wiederholen könn
 Nebeneffekt: Der Klang entsteht im Audio-Prozess und bleibt darum vollständig, auch wenn
 das Handy schläft.
 
-Für **Tierstimmen** liegen gemeinfreie Aufnahmen bei (Public Domain und CC0 von Wikimedia
-Commons, Nachweise in [audio/QUELLEN.md](audio/QUELLEN.md)) – synthetisch klingen Vögel,
-Wale und Delfine nie echt. Auch die laufen nicht als Schleife: Aus jeder Aufnahme sind die
-einzelnen Rufe vermessen und werden in zufälliger Folge mit zufälligen Pausen, Lautstärken
-und Positionen abgespielt.
+Für **Tierstimmen und andere Einzelereignisse** liegen freie Aufnahmen bei (gemeinfrei, CC0,
+CC-BY und CC-BY-SA; Nachweise in [audio/QUELLEN.md](audio/QUELLEN.md)) – synthetisch klingen
+Vögel, Wale und Glockenschläge nie echt. Auch die laufen nicht als Schleife: Aus jeder Aufnahme
+sind die einzelnen Rufe vermessen und werden in zufälliger Folge mit zufälligen Pausen,
+Lautstärken und Positionen abgespielt.
 
 Technische Einzelheiten stehen in [CLAUDE.md](CLAUDE.md).

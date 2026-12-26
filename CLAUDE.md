@@ -152,29 +152,105 @@ für den sauberen Abbau (`abbau()`). Die tragenden Bausteine:
   wären unhöflich. Der fetch-Handler legt sie beim ersten Abspielen in den Cache; offline
   verfügbar sind also die Kulissen, die schon einmal liefen.
 
-24 Kulissen in sechs Kategorien (siehe `KATEGORIEN`/`KULISSEN` in app.js). Die Zuordnung
+33 Kulissen in sieben Kategorien (siehe `KATEGORIEN`/`KULISSEN` in app.js). Die Zuordnung
 id → Baufunktion steht in `Klang.szenen`; **beide Listen müssen deckungsgleich bleiben.**
 
-### Pegel
+### Pegel (seit 1.18 nach Lautheit, nicht nach RMS)
 
-`Klang.ausgleich` gleicht die Kulissen auf ähnliche Lautheit an. Die Werte sind **gemessen**, nicht
+`Klang.ausgleich` gleicht die Kulissen auf gleiche Lautheit an. Die Werte sind **gemessen**, nicht
 geschätzt – nach jeder Klangänderung neu messen (siehe „Testen"). Die Regel lautet
 
 ```
-ausgleich = min(0,09 / rms,  0,72 / peak)
+ausgleich so, dass die Lautheit (ITU-R BS.1770-4, LUFS) bei -19 liegt,
+begrenzt durch Spitze <= 0,95 und 99,9-Perzentil <= 0,60
 ```
 
-also: auf RMS 0,09 zielen, aber nie so weit, dass die Spitzen 0,72 reißen. Der zweite Teil ist
-nötig, weil die stark schwankenden Kulissen (Donner, Grillen, Tierrufe) bei reiner RMS-Normierung
-übersteuern – sie sind die meiste Zeit still und dann sehr laut.
+**Warum nicht mehr RMS.** Bis 1.17 lautete die Regel `min(0,09/rms, 0,72/peak)`. RMS ist ein
+Messwert, kein Hörwert: das Ohr bewertet tiefe und sehr hohe Anteile schwächer. Durchgemessen lagen
+die 33 Kulissen bei gleichem Reglerstand **14,7 dB** auseinander – Nieselregen -27,2 LUFS,
+heimische Vögel -12,5. Genau deshalb musste man bei jeder Kulisse am Regler nachstellen. Nach dem
+Abgleich: **3,5 dB** Rest-Streuung.
+
+LUFS ist dieselbe Größe, mit der Rundfunk und Streamingdienste Programme angleichen:
+K-Bewertung (Hochpass + Hochtonanhebung) und Blockgating. Der Messstand rechnet sie selbst; die
+Filterkoeffizienten der Norm gelten für 48 kHz, deshalb **immer bei 48 kHz rendern**.
+
+**Das Perzentil steht neben der Spitze**, weil die Spitze eines einzelnen Durchlaufs eine Lotterie
+ist. Beim Nieselregen liegt die Spitze bei 0,82, das 99,9-Perzentil aber bei 0,20 – ein Viertel.
+Wer nach der Spitze normiert, lässt die ganze Kulisse von einem einzigen Abtastwert kleinhalten.
+Gemessen wird über **zwei Aufbauten je 40 s**, es zählt der schlechtere.
+
+**40 Sekunden reichen bei sporadischen Kulissen nicht.** Derselbe Donner maß über 40 s einmal
+-25,6 LUFS und über 180 s -18,9: in einem kurzen Fenster entscheidet der Zufall, wie viele
+Einschläge hineinfallen. Dasselbe beim Glitzern (-25,4 / -29,3 / -19,7 über je 40 s). Diese beiden
+werden über **180 s** gemessen. Faustregel: wenn die Streuung der Halbsekundenpegel über 0,5 liegt,
+ist das kurze Fenster nicht aussagekräftig.
+
+**Wo die Spitze trotzdem gewinnt**, bleibt die Kulisse unter dem Ziel: Glitzern (-22,8),
+Nieselregen (-21,5), Donner (-21,1). Das sind die sporadischen – dort ist es richtig.
+
+Stand der Abnahme von 1.18: **29 der 33 Kulissen liegen in einem Band von 1,1 dB**
+(-19,3 bis -18,2 LUFS), die größte Spitze ist 0,947 (Nieselregen), keine über 0,95.
+Gesamtspanne 4,6 dB statt 14,7.
+
+**`synthTief` steht bewusst 4 dB über dem Ziel.** Der tiefe Drone ist auf ausdrücklichen Wunsch
+lauter gestellt worden (1.15) und bleibt es; das ist die einzige Ausnahme.
 
 Achtung bei schmalbandigen Schichten (Grillen): zwei Bandpässe mit hohem Q lassen nur einen
 Bruchteil der Rauschenergie durch. Ein scheinbar hoher Pegel (1,3) ist dort richtig – das war
 schon einmal ein Fehler, die Grillen waren dadurch fast unhörbar und praktisch mono.
 
+### `presser` ist keine reine Bremse
+
+Beim Pegelabgleich 1.18 gemessen und vorher nicht gewusst: Chromes `DynamicsCompressor` bringt
+eine **eingebaute Aufholverstärkung** mit, die auch dann wirkt, wenn gar nichts geregelt wird.
+Sie hängt an der Schwelle:
+
+| Schwelle / Verhältnis | Anhebung |
+|---|---|
+| -5 / 8 | +0,7 dB |
+| -14 / 8 | +4,6 dB |
+| -20 / 5 | +6,9 dB |
+| -24 / 6 | +9,3 dB |
+| -26 / 6 | +10,3 dB |
+| -30 / 5 | +11,7 dB |
+
+Kontrolltest: Rauschen weit unter der Schwelle durchschicken und den Pegel vergleichen.
+**Wer eine Schwelle ändert, ändert die Lautstärke der Kulisse mit** – danach neu messen.
+Für Nieselregen und Bach ist das inzwischen genutzt: `presser(-14, 8)` nimmt dort die
+Ausreißer und bringt nebenbei die 4,6 dB, die beiden Kulissen gefehlt haben.
+
+### Der Kulissenregler rechnet quadratisch (seit 1.18)
+
+`pegel(id)` ist `(vol/100)² · ausgleich` – wie der Gesamtregler und wie das Lautstärkeempfinden.
+Linear verteilte sich die hörbare Änderung sehr ungleich: von 100 auf 50 sind 6 dB, von 10 auf 5
+ebenfalls, und die untere Hälfte des Weges tat fast nichts.
+
+Gespeicherte Stände tragen seitdem `stand: 2`. Fehlt der, rechnet `laden()` jeden Prozentwert
+einmal um (`umVol`, auch in den Favoriten), sodass **dieselbe Verstärkung** herauskommt: aus 65 %
+wird 81 %, denn 0,81² = 0,65. Beim Update verschiebt sich dadurch nichts. **Bei jeder künftigen
+Änderung an der Kennlinie den Stand hochzählen und die Umrechnung ergänzen.**
+
+Dabei fiel eine Altlast auf: `laden()` zog Umbenennungen zwar über `pult`, `an`, `tempo` und die
+Favoriten, **nicht aber über den Hauptvorrat `vol`**. Eine umbenannte Kulisse verlor dadurch ihre
+Lautstärke und fiel auf den Standardwert zurück (`synthOm` → `om`). Behoben; `umbenennen()` wird
+jetzt auch dort angewandt.
+
+### Was ein falsch verdrahteter Abzweig anrichtet
+
+`synthGlitzer` hatte eine Bremse, die nichts bremste: `b.raus(tor, …)` hängt die Schicht an den
+**Ausgang**, und erst danach wurde sie *zusätzlich* in die Bremse gehängt. Das trockene Signal lief
+also an der Bremse vorbei. Folge: die Spitzen schwankten zwischen zwei Aufbauten um das Doppelte
+(roh 0,43 bis 0,89) und die Lautheit um 2,3 dB.
+
+Seit 1.18 nimmt `raus(node, pegel, pan, an)` ein Ziel entgegen. Mit allem durch die Bremse liegen
+drei Durchläufe à 180 s bei **-23,7 / -23,4 / -23,7 LUFS** – aus 2,3 dB Streuung sind 0,3 geworden.
+**Derselbe Fallstrick wie bei `kette()`: wer eine gemeinsame Bremse baut, muss prüfen, dass wirklich
+jede Schicht durch sie hindurchgeht und keine daran vorbei.**
+
 ## Pult und Bibliothek (`app.js`)
 
-Zwei Ebenen: `KULISSEN` ist die **Bibliothek** (alle 23, mit Kategorie, Farbe und Icon),
+Zwei Ebenen: `KULISSEN` ist die **Bibliothek** (alle 33, mit Kategorie, Farbe und Icon),
 `st.pult` die **Auswahl auf dem Bildschirm**. Nur was im Pult liegt, kann klingen.
 
 - `pultBauen()` zeichnet die Kacheln plus die gestrichelte „+"-Kachel, `bibliothekBauen()` die
@@ -215,9 +291,23 @@ Stattdessen per DOM auslesen (`javascript_tool`) – `window.__sc.zustand()` gib
 aktive Kulissen und Timer zurück.
 
 **Klang prüft man nicht durch Hinhören, sondern durch Messen:** eine Kulisse in einen
-`OfflineAudioContext` rendern und auswerten – RMS, Spitzenwert, Block-RMS (atmet die Kulisse?),
-Stereobreite, und für Donner/Wellen/Böen die Ereignisrate in einem Frequenzband über 300 s.
-So sind die Fehler „Grillen zu leise/mono" und „Unter Wasser doppelt so laut" gefunden worden.
+`OfflineAudioContext` rendern und auswerten – Lautheit (LUFS), Spitze, 99,9-Perzentil, Block-RMS
+(atmet die Kulisse?), Stereobreite, und für Donner/Wellen/Böen die Ereignisrate in einem
+Frequenzband über 300 s. So sind die Fehler „Grillen zu leise/mono", „Unter Wasser doppelt so
+laut" und der 14,7-dB-Lautheitsunterschied aus 1.17 gefunden worden.
+
+**Der Messstand** ist eine eigene HTML-Seite neben `index.html`, die `sound.js` einbindet und
+`window.__mess(ids, sek)` / `window.__pegel(ids, sek, runden)` / `window.__krest(ids, sek)`
+bereitstellt. Sie **gehört nicht ins Repo** – nach der Messung löschen. Was sie enthalten muss:
+
+- eine eigene FFT (radix 2) für das Spektrum in Oktavbändern,
+- die zwei K-Bewertungs-Biquads aus BS.1770 (Koeffizienten gelten für 48 kHz) plus Gating,
+- Perzentile der Augenblickswerte – sie unterscheiden Inhalt von Ausreißer.
+
+Der Aufruf braucht Geduld: `javascript_tool` bricht nach 45 s ab. Deshalb die Messung als
+Promise auf `window` legen (`window.__j = (async function(){…})()`) und später `await`en.
+
+**Bandenergie nie über einen Biquad-Bandpass messen** (siehe „Vorsicht bei der Messmethode").
 
 Lokaler Server: `.claude/launch.json`, Eintrag `soundcape` auf **Port 8794**.
 
@@ -464,6 +554,41 @@ standen dort 74 % – das Icon wirkte auf dem Startbildschirm zu klein, und Andr
 vorhandenem `maskable` genau dieses). 92 % fuellen den Sicherheitskreis (Radius 40 % = 205 px)
 fast aus. `apple-touch-icon.png` traegt das Motiv auf 98 % und ebenfalls ohne runde Ecken –
 iOS legt seine eigene Maske darueber.
+
+## Pegelanzeige in den Kacheln (seit 1.18)
+
+Jede laufende Kulisse zeigt am unteren Rand ihrer Kachel einen Strich, dessen Länge der
+**gemessene Pegel** dieser Kulisse ist (`.k-pegel`, CSS-Variable `--pegel`). Der Schein im
+Hintergrund (`#himmel::after`) hängt an der Summe (`--summe`).
+
+- Technisch: je Kulisse ein `AnalyserNode` als Abzweig vom Kulissen-Gain (`pegelKnoten`),
+  ausgelesen in einer `requestAnimationFrame`-Schleife (`pegelSchritt`).
+- **Das verletzt den Grundsatz „kein Zeitgeber" nicht.** Der Grundsatz gilt dem *Klangpfad*:
+  nichts am Klang darf von einem JS-Zeitgeber abhängen. Hier wird nur gemessen und gezeichnet.
+- Die Schleife **ruht, sobald der Ton steht oder die Seite im Hintergrund liegt**
+  (`pegelStop` an `stoppen` und `visibilitychange`) – beim Einschlafen liefe sie sonst
+  stundenlang für ein Bild, das niemand sieht.
+- Der Analyser muss in `szeneAus` **mit abgehängt** werden, sonst ist er genau das Leck,
+  das in 1.15 behoben wurde.
+- Angezeigt wird `sqrt(rms · 6)`, gekappt bei 1, dazu ein gleitender Mittelwert (schnell hoch,
+  langsam zurück). Ohne die Wurzel stünde der Strich fast immer am linken Anschlag.
+- Nebenbei ist das **das einzige Merkmal, das nicht über Farbe geht**: eine stumme Kachel hat
+  keinen Strich, eine pausierte einen kurzen ruhenden (`.ruht`). Darum ruft `ui()` jetzt
+  `pultAktualisieren()`.
+
+## Dämmerung (seit 1.18)
+
+Läuft der Ton und rührt eine Minute lang niemand das Gerät an, legt sich `#daemmer` über die
+Oberfläche (Schalter „Anzeige abdunkeln", `st.daemmer`, Standard an). Am Bett ist ein hell
+leuchtendes Display das Gegenteil dessen, wofür die App da ist.
+
+- Der Schleier **fängt den ersten Tipp ab** (`pointer-events:auto`), weckt also nur. Sonst
+  verstellte man im Halbschlaf einen Regler, den man nur ansehen wollte. Geprüft: ein Tipp auf
+  eine Kachel im abgedunkelten Zustand schaltet sie **nicht** um.
+- Er liegt auf `z-index:35`, also **unter den Blättern** (40) – ein offenes Blatt wird nicht
+  abgedunkelt.
+- `daemmerWecken()` hängt an `pointerdown`/`keydown`/`wheel`/`touchstart`, an `starten`,
+  `stoppen` und an `visibilitychange` (sonst bliebe der Bildschirm nach einem App-Wechsel hell).
 
 ## Willkommen-Gruss (seit 1.17)
 

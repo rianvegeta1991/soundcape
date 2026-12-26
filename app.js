@@ -9,7 +9,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.17';
+  var APP_VERSION = '1.18';
   var LS = 'soundcape-zustand';
 
   /* ==================================================================
@@ -178,7 +178,12 @@
   var TEMPO = { '-1': 0.62, '0': 1, '1': 1.55 };
   var TEMPO_NAME = { '-1': 'langsam', '0': 'normal', '1': 'schnell' };
 
+  /* Stand des gespeicherten Formats. 2 = die Kulissenregler rechnen quadratisch
+   * (siehe pegel()). Ältere Stände werden beim Laden einmal umgerechnet. */
+  var STAND = 2;
+
   var st = {
+    stand: STAND,
     master: 70,
     pult: PULT_STANDARD.slice(),
     vol: {},
@@ -188,9 +193,10 @@
     fadeMin: 1,
     wach: false,
     einblenden: true,
-    stereo: true
+    stereo: true,
+    daemmer: true
   };
-  KULISSEN.forEach(function (k) { st.vol[k.id] = 65; });
+  KULISSEN.forEach(function (k) { st.vol[k.id] = 80; });
 
   function laden() {
     try {
@@ -198,11 +204,31 @@
       if (!roh) return;
       var g = JSON.parse(roh);
       if (typeof g.master === 'number') st.master = g.master;
-      if (g.vol) for (var id in g.vol) if (NACH_ID[id]) st.vol[id] = g.vol[id];
+
+      /* Die Kulissenregler rechnen seit Stand 2 quadratisch, wie der
+       * Gesamtregler. Ein alter Stand hat seine Prozentwerte linear gemeint –
+       * damit sich beim Update nichts hörbar verschiebt, wird jeder Wert so
+       * umgerechnet, dass dieselbe Verstärkung herauskommt: aus 65 % wird
+       * 81 %, denn 0,81² = 0,65. */
+      var altesMass = !(g.stand >= 2);
+      function umVol(v) {
+        if (typeof v !== 'number') return v;
+        return altesMass ? Math.round(Math.sqrt(Math.max(0, v) / 100) * 100) : v;
+      }
+      /* umbenennen() steht weiter unten, ist aber als Funktionsdeklaration
+       * hochgezogen. Es muss hier mitlaufen: sonst verliert eine umbenannte
+       * Kulisse ihre Lautstärke (synthOm -> om fiel durch die NACH_ID-Prüfung
+       * und landete wieder auf dem Standardwert). In den Favoriten wurde das
+       * schon gezogen, im Hauptvorrat bis 1.17 nicht. */
+      if (g.vol) for (var id in g.vol) {
+        var vid = umbenennen(id);
+        if (NACH_ID[vid]) st.vol[vid] = umVol(g.vol[id]);
+      }
       if (typeof g.fadeMin === 'number') st.fadeMin = g.fadeMin;
       if (typeof g.wach === 'boolean') st.wach = g.wach;
       if (typeof g.einblenden === 'boolean') st.einblenden = g.einblenden;
       if (typeof g.stereo === 'boolean') st.stereo = g.stereo;
+      if (typeof g.daemmer === 'boolean') st.daemmer = g.daemmer;
 
       // Alte Namen umbiegen: "gewitter" wurde zu "donner" (Regen getrennt),
       // "feuerstark" ist jetzt schlicht das Feuer auf Stufe "schnell".
@@ -219,16 +245,16 @@
          * alten Schlüssel, und beim Laden fiel die Kulisse durch die
          * NACH_ID-Prüfung heraus. Aus einem Favoriten mit OM wäre also ein
          * Favorit ohne OM geworden. */
-        var umKeys = function (o) {
+        var umKeys = function (o, wert) {
           var neu = {};
-          for (var k in o) { var z = umbenennen(k); if (NACH_ID[z]) neu[z] = o[k]; }
+          for (var k in o) { var z = umbenennen(k); if (NACH_ID[z]) neu[z] = wert ? wert(o[k]) : o[k]; }
           return neu;
         };
         st.favoriten = g.favoriten.slice(0, MAX_FAVORITEN).map(function (f) {
           return {
             name: String(f.name || 'Ohne Namen').slice(0, 40),
             pult: (f.pult || []).map(umbenennen).filter(function (x) { return !!NACH_ID[x]; }),
-            an: umKeys(f.an || {}), vol: umKeys(f.vol || {}), tempo: umKeys(f.tempo || {})
+            an: umKeys(f.an || {}), vol: umKeys(f.vol || {}, umVol), tempo: umKeys(f.tempo || {})
           };
         });
       }
@@ -285,8 +311,13 @@
   function aktiveIds() {
     return st.pult.filter(function (id) { return st.an[id]; });
   }
+  /* Der Kulissenregler rechnet quadratisch – wie der Gesamtregler und wie das
+   * Lautstärkeempfinden. Linear verteilt sich die hörbare Änderung sehr
+   * ungleich: von 100 auf 50 ist nur ein Schritt von 6 dB, von 10 auf 5 ebenso,
+   * und die untere Hälfte des Weges tut fast nichts. */
   function pegel(id) {
-    return (st.vol[id] / 100) * (Klang.ausgleich[id] || 1);
+    var x = st.vol[id] / 100;
+    return x * x * (Klang.ausgleich[id] || 1);
   }
   function stufe(id) { return st.tempo[id] || 0; }
   function tempoFaktor(id) { return TEMPO[String(stufe(id))] || 1; }
@@ -427,8 +458,9 @@
     var fertig = Klang.istSchleife(id) ? Klang.loopBereit(ctx, id, bauOpt(id)) : null;
     var b = fertig ? Klang.loopBauen(ctx, id, g, fertig)
                    : Klang.bauen(id, g, bauOpt(id));
-    szenen[id] = { b: b, g: g };
+    szenen[id] = { b: b, g: g, mess: pegelKnoten(g) };
     rampe(g.gain, pegel(id), st.einblenden ? 8 : 0.6);
+    pegelStart();
   }
 
   // Die Geschwindigkeit geht in den Aufbau ein, also wird die Kulisse
@@ -450,9 +482,13 @@
     var s = szenen[id];
     if (!s) return;
     delete szenen[id];
+    delete pegelGlatt[id];
+    if (kachelEl[id]) kachelEl[id].style.removeProperty('--pegel');
     rampe(s.g.gain, 0, 1.2);
     setTimeout(function () {
       s.b.abbau();
+      // auch den Messabzweig abhängen – sonst bliebe je Kulisse ein Knoten stehen
+      if (s.mess) { try { s.mess.knoten.disconnect(); } catch (e) { } }
       try { s.g.disconnect(); } catch (e) { }
     }, 1500);
   }
@@ -471,6 +507,8 @@
 
     aktiveIds().forEach(szeneAn);
     laeuft = true;
+    pegelStart();
+    daemmerWecken();
     rampe(vol.gain, masterWert(), 0.2);
     timerPlanen();
     setTimeout(ausgabePruefen, 900);
@@ -480,6 +518,8 @@
 
   function stoppen(sanft) {
     laeuft = false;
+    pegelStop();
+    daemmerWecken();
     Object.keys(szenen).forEach(szeneAus);
     clearTimeout(timer.tid);
     setTimeout(function () {
@@ -584,6 +624,91 @@
    * ================================================================== */
   var $ = function (id) { return document.getElementById(id); };
 
+  /* ==================================================================
+   * Pegelanzeige
+   *
+   * Jede laufende Kulisse bekommt einen AnalyserNode als Abzweig. Eine
+   * rAF-Schleife liest ihn aus und setzt je Kachel die CSS-Variable
+   * --pegel, dazu --summe für den Schein im Hintergrund.
+   *
+   * Das ist **reine Anzeige und hängt nicht im Klangpfad**: der Grundsatz
+   * „kein Zeitgeber in sound.js" bleibt unberührt, denn hier wird nichts
+   * gesteuert, nur gemessen. Die Schleife ruht, sobald der Ton steht oder
+   * die Seite im Hintergrund liegt – sonst liefe sie beim Einschlafen
+   * stundenlang für ein Bild, das niemand sieht.
+   * ================================================================== */
+  var kachelEl = {};        // id -> Kachel im Pult
+  var pegelBild = 0;        // laufende rAF-Anforderung
+  var pegelGlatt = {};      // geglätteter Wert je Kulisse
+
+  function pegelKnoten(g) {
+    if (!ctx.createAnalyser) return null;
+    var a = ctx.createAnalyser();
+    a.fftSize = 1024;                 // gut 20 ms Fenster: ruhig genug, billig
+    a.smoothingTimeConstant = 0;      // geglättet wird unten, nachvollziehbar
+    try { g.connect(a); } catch (e) { return null; }
+    return { knoten: a, puffer: new Uint8Array(a.fftSize) };
+  }
+
+  function pegelSchritt() {
+    pegelBild = 0;
+    if (!laeuft || document.hidden) return;
+    var summe = 0;
+    for (var id in szenen) {
+      var s = szenen[id];
+      if (!s.mess) continue;
+      s.mess.knoten.getByteTimeDomainData(s.mess.puffer);
+      var p = s.mess.puffer, q = 0;
+      for (var i = 0; i < p.length; i++) { var v = (p[i] - 128) / 128; q += v * v; }
+      /* Die Wurzel spreizt den leisen Bereich: ohne sie stünde der Balken
+       * fast immer am linken Anschlag. */
+      var ziel = Math.min(1, Math.sqrt(Math.sqrt(q / p.length) * 6));
+      var alt = pegelGlatt[id] || 0;
+      // schnell hoch, langsam zurück – sonst zappelt der Balken
+      pegelGlatt[id] = alt + (ziel - alt) * (ziel > alt ? 0.4 : 0.09);
+      summe += pegelGlatt[id];
+      var el = kachelEl[id];
+      if (el) el.style.setProperty('--pegel', (0.05 + pegelGlatt[id] * 0.95).toFixed(3));
+    }
+    document.documentElement.style.setProperty('--summe', Math.min(1, summe * 0.8).toFixed(3));
+    pegelBild = requestAnimationFrame(pegelSchritt);
+  }
+
+  /* ---- Dämmerung ----
+   * Nach einer Minute ohne Berührung legt sich der Schleier über die
+   * Oberfläche, solange Ton läuft. Der Zeitgeber ist unbedenklich: er steuert
+   * nichts am Klang, und wenn das Handy ihn im Hintergrund einfriert, ist
+   * ohnehin niemand da, der hinsieht. */
+  var DAEMMER_MS = 60000;
+  var daemmerTid = 0;
+
+  function daemmerZeigen(an) {
+    var el = $('daemmer');
+    if (el) el.classList.toggle('an', !!an);
+  }
+
+  function daemmerWecken() {
+    clearTimeout(daemmerTid);
+    daemmerZeigen(false);
+    if (!st.daemmer || !laeuft) return;
+    daemmerTid = setTimeout(function () {
+      if (st.daemmer && laeuft && !document.hidden) daemmerZeigen(true);
+    }, DAEMMER_MS);
+  }
+
+  function pegelStart() {
+    if (pegelBild || !window.requestAnimationFrame) return;
+    pegelBild = requestAnimationFrame(pegelSchritt);
+  }
+
+  function pegelStop() {
+    if (pegelBild) cancelAnimationFrame(pegelBild);
+    pegelBild = 0;
+    document.documentElement.style.setProperty('--summe', '0');
+    for (var id in kachelEl) kachelEl[id].style.removeProperty('--pegel');
+    pegelGlatt = {};
+  }
+
   function ikonSvg(k, klasse) {
     return '<svg class="' + klasse + '" viewBox="0 0 40 40" fill="none" stroke="currentColor" ' +
       'stroke-width="2" stroke-linecap="round">' + k.ikon + '</svg>';
@@ -593,6 +718,7 @@
   function pultBauen() {
     var raster = $('raster');
     raster.innerHTML = '';
+    kachelEl = {};
 
     st.pult.forEach(function (id) {
       var k = NACH_ID[id];
@@ -615,10 +741,11 @@
           '<span class="k-proz">' + st.vol[k.id] + '%</span>' +
         '</div>' +
         '<button class="k-tempo" aria-label="Geschwindigkeit ' + k.name + '">' +
-          '<span class="t-s" data-t="-1">›</span>' +
-          '<span class="t-s" data-t="0">››</span>' +
-          '<span class="t-s" data-t="1">›››</span>' +
-        '</button>';
+          '<span class="t-s" data-t="-1">langsam</span>' +
+          '<span class="t-s" data-t="0">normal</span>' +
+          '<span class="t-s" data-t="1">schnell</span>' +
+        '</button>' +
+        '<div class="k-pegel" aria-hidden="true"><i></i></div>';
 
       var regler = el.querySelector('input');
       var proz = el.querySelector('.k-proz');
@@ -646,6 +773,7 @@
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); umschalten(k.id); }
       });
 
+      kachelEl[k.id] = el;
       raster.appendChild(el);
     });
 
@@ -671,6 +799,8 @@
       var id = el.dataset.id;
       var an = !!st.an[id];
       el.classList.toggle('an', an);
+      // gewählt, aber pausiert: der Pegelstrich steht still statt zu fehlen
+      el.classList.toggle('ruht', an && !laeuft);
       el.classList.toggle('laedt', !!laedt[id]);
       el.setAttribute('aria-pressed', an ? 'true' : 'false');
 
@@ -860,6 +990,7 @@
   function setStatus(t) { $('status').innerHTML = t; }
 
   function ui() {
+    pultAktualisieren();   // der ruhende Pegelstrich hängt am Wiedergabezustand
     var btn = $('btn-play');
     btn.classList.toggle('laeuft', laeuft);
     btn.setAttribute('aria-label', laeuft ? 'Pause' : 'Abspielen');
@@ -1111,6 +1242,8 @@
     knebel('sw-wach', function () { return st.wach; }, function (v) { st.wach = v; wachSetzen(v); });
     knebel('sw-einblenden', function () { return st.einblenden; }, function (v) { st.einblenden = v; });
     knebel('sw-stereo', function () { return st.stereo; }, function (v) { st.stereo = v; });
+    knebel('sw-daemmer', function () { return st.daemmer; },
+      function (v) { st.daemmer = v; daemmerWecken(); });
 
     $('fade-min').value = st.fadeMin;
     $('fade-min').addEventListener('input', function () {
@@ -1138,7 +1271,11 @@
     }, 1000);
 
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState !== 'visible') return;
+      // Die Pegelanzeige ruht im Hintergrund: der Ton läuft weiter, das Bild
+      // sieht dort niemand. Sichtbar wieder anwerfen.
+      if (document.visibilityState !== 'visible') { pegelStop(); return; }
+      if (laeuft) pegelStart();
+      daemmerWecken();   // die Minute beginnt neu, wenn man zurückkommt
       if (st.wach && !wl) wachSetzen(true);
       if (laeuft && ctx && ctx.state === 'suspended') ctx.resume();
       if (timer.ziel && timer.ziel - Date.now() <= 0) timerEnde();
@@ -1149,6 +1286,11 @@
     setInterval(function () {
       hinweis.style.display = (ctx && ctx.state === 'suspended' && laeuft) ? 'block' : 'none';
     }, 1200);
+    // Jede Berührung holt die Anzeige zurück und setzt die Minute neu auf
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (ev) {
+      document.addEventListener(ev, daemmerWecken, { passive: true });
+    });
+
     document.addEventListener('pointerdown', function () {
       if (ctx && ctx.state === 'suspended' && laeuft) {
         ctx.resume();

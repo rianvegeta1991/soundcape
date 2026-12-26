@@ -55,10 +55,13 @@ body{
     linear-gradient(180deg,var(--bg2),var(--bg) 60%);
   transition:background 1.4s ease;
 }
+/* Der Schein atmet mit dem Gesamtpegel: --summe setzt app.js je Bild.
+   Ohne Ton bleibt er bei .3 stehen – die Oberflaeche wacht mit dem Klang auf. */
 #himmel::after{
   content:'';position:absolute;inset:-25%;
   background:radial-gradient(closest-side, rgba(var(--akzent-rgb),.10), transparent 70%);
   animation:driften 52s ease-in-out infinite alternate;
+  opacity:calc(.3 + var(--summe,0) * 1.1);
 }
 @keyframes driften{
   from{transform:translate3d(-8%,-6%,0) scale(1)}
@@ -120,7 +123,7 @@ header{padding:16px 2px 14px;display:flex;align-items:center;gap:12px}
 @media (min-width:560px){.raster{grid-template-columns:1fr 1fr 1fr}}
 .kachel{
   position:relative;border:1px solid var(--line);border-radius:20px;
-  background:var(--panel);padding:13px 13px 9px;cursor:pointer;
+  background:var(--panel);padding:13px 13px 12px;cursor:pointer;
   transition:border-color .3s,background .3s,transform .12s;
   overflow:hidden;
 }
@@ -135,26 +138,52 @@ header{padding:16px 2px 14px;display:flex;align-items:center;gap:12px}
 .k-kopf{display:flex;align-items:center;gap:9px;position:relative;min-height:36px}
 .k-ikon{width:34px;height:34px;flex:none;color:var(--dim);transition:color .35s}
 .kachel.an .k-ikon{color:rgb(var(--k-rgb))}
-.k-name{font-size:13.5px;font-weight:600;line-height:1.15}
-.k-unter{font-size:10.5px;color:var(--dim2);margin-top:2px;line-height:1.2}
+.k-name{font-size:13.5px;font-weight:600;line-height:1.15;letter-spacing:-.1px}
+.k-unter{font-size:11px;color:var(--dim2);margin-top:2px;line-height:1.2}
 .kachel.laedt .k-unter::after{content:' · lädt …';color:rgb(var(--k-rgb))}
 .kachel.laedt .k-ikon{animation:blinken 1.1s ease-in-out infinite}
 @keyframes blinken{0%,100%{opacity:1}50%{opacity:.35}}
 .k-regler{margin-top:9px;position:relative;display:flex;align-items:center;gap:7px}
-.k-proz{font-size:10px;color:var(--dim2);width:30px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.k-proz{font-size:11px;color:var(--dim2);width:32px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
 .kachel.an .k-proz{color:rgba(var(--k-rgb),.95)}
 
-/* Geschwindigkeit je Kulisse: langsam · normal · schnell */
+/* ---------- Pegelanzeige ----------
+   Eine Linie am unteren Rand: ihre Laenge ist der gemessene Pegel dieser
+   Kulisse. Sie ist das einzige Merkmal, das nicht ueber Farbe geht – an einer
+   stummen Kachel fehlt sie ganz, an einer pausierten steht sie still.
+   Bewegt wird nur per transform, das kostet kein Neuberechnen des Layouts. */
+.k-pegel{
+  position:absolute;left:0;right:0;bottom:0;height:3px;
+  background:rgba(255,255,255,.055);
+  opacity:0;transition:opacity .5s;pointer-events:none;
+}
+.kachel.an .k-pegel{opacity:1}
+.k-pegel i{
+  display:block;height:100%;width:100%;transform-origin:left center;
+  transform:scaleX(var(--pegel,.05));
+  background:rgb(var(--k-rgb));
+  box-shadow:0 0 7px rgba(var(--k-rgb),.75);
+}
+/* pausiert: ein kurzer ruhender Strich statt eines schwankenden */
+.kachel.an.ruht .k-pegel i{transform:scaleX(.08);opacity:.5;box-shadow:none}
+
+/* Geschwindigkeit je Kulisse: langsam · normal · schnell.
+   Ausgeschrieben statt als Pfeilchen – im Dunkeln liest sich ››› nicht. */
 .k-tempo{
-  width:100%;margin-top:7px;display:flex;gap:2px;padding:2px;
-  border:1px solid var(--line);border-radius:9px;background:transparent;
+  width:100%;margin-top:8px;display:flex;gap:2px;padding:2px;
+  border:1px solid var(--line);border-radius:10px;background:transparent;
   font-family:inherit;cursor:pointer;
 }
+/* flex:1 1 auto statt flex:1 – bei gleich breiten Dritteln passte „langsam"
+   auf einem 320er nicht hinein (35,9 px Text in 34,2 px Feld). Dazu eine
+   Schriftgröße, die auf schmalen Geräten mitgeht. */
 .k-tempo .t-s{
-  flex:1;text-align:center;font-size:10px;line-height:15px;color:var(--dim2);
-  border-radius:6px;letter-spacing:1px;transition:background .2s,color .2s;
+  flex:1 1 auto;text-align:center;line-height:21px;color:var(--dim2);
+  font-size:clamp(8.6px,2.6vw,9.5px);
+  border-radius:7px;letter-spacing:.1px;transition:background .2s,color .2s;
+  white-space:nowrap;
 }
-.k-tempo .t-s.gewaehlt{background:rgba(255,255,255,.10);color:var(--text)}
+.k-tempo .t-s.gewaehlt{background:rgba(255,255,255,.10);color:var(--text);font-weight:600}
 .kachel.an .k-tempo{border-color:rgba(var(--k-rgb),.35)}
 .kachel.an .k-tempo .t-s.gewaehlt{background:rgba(var(--k-rgb),.25);color:#fff}
 .k-tempo:active{transform:scale(.97)}
@@ -263,10 +292,17 @@ input[type=range]::-moz-range-thumb{width:17px;height:17px;border-radius:50%;bac
 }
 .master{flex:1;min-width:0}
 .master-kopf{display:flex;justify-content:space-between;font-size:11px;color:var(--dim2);margin-bottom:-3px}
-.status{font-size:11.5px;color:var(--dim);min-height:15px;line-height:1.3}
+.status{font-size:12.5px;color:var(--dim);min-height:16px;line-height:1.3}
 .status b{color:var(--text);font-weight:600}
 
 .chip-reihe{display:flex;gap:8px;flex-wrap:wrap}
+/* Die vier Knöpfe unten brachen auf schmalen Geräten 3+1 um – das sah nach
+   Versehen aus. Zwei mal zwei ist genauso hoch und sieht gewollt aus. */
+.fuss-innen .chip-reihe{display:grid;grid-template-columns:1fr 1fr}
+.fuss-innen .chip-reihe .chip{justify-content:center}
+@media (min-width:460px){
+  .fuss-innen .chip-reihe{grid-template-columns:repeat(4,1fr)}
+}
 .chip{
   border:1px solid var(--line);background:var(--panel);color:var(--dim);
   border-radius:99px;padding:7px 13px;font-size:12px;cursor:pointer;font-family:inherit;
@@ -343,12 +379,49 @@ input[type=number]{width:90px}
 }
 .pwa-ikon svg{width:15px;height:15px}
 
+/* ---------- Dämmerung ----------
+   Läuft der Ton und rührt niemand das Gerät an, legt sich nach einer Weile
+   ein Schleier über die Oberfläche: am Bett ist ein hell leuchtendes Display
+   das Gegenteil dessen, wofür die App da ist. Der Schleier **fängt den ersten
+   Tipp ab** – sonst verstellte man im Halbschlaf einen Regler, den man nur
+   sehen wollte. Er liegt unter den Blättern (z-index 40), damit ein offenes
+   Blatt nicht abgedunkelt wird. */
+#daemmer{
+  position:fixed;inset:0;z-index:35;background:#05080f;
+  opacity:0;pointer-events:none;transition:opacity 2.5s ease;
+}
+#daemmer.an{opacity:.86;pointer-events:auto}
+@media (prefers-reduced-motion: reduce){ #daemmer{transition:opacity .2s} }
+
 #tonhinweis{
   position:fixed;left:50%;transform:translateX(-50%);bottom:calc(206px + var(--safe-b));z-index:30;
   background:rgba(var(--akzent-rgb),.16);border:1px solid rgba(var(--akzent-rgb),.42);
   color:var(--text);border-radius:99px;padding:8px 16px;font-size:12.5px;display:none;
 }
 .verstecken{display:none !important}
+
+/* ---------- Tastatur ----------
+   Ohne sichtbaren Fokus ist die App mit Tastatur nicht bedienbar: man sieht
+   nicht, wo man steht. :focus-visible zeigt den Ring nur bei Tastatur, nicht
+   nach einem Fingertipp. */
+:focus{outline:none}
+:focus-visible{
+  outline:2px solid rgba(var(--akzent-rgb),.95);
+  outline-offset:3px;border-radius:12px;
+}
+.kachel:focus-visible{outline-offset:2px}
+
+/* ---------- Weniger Bewegung ----------
+   Wer das im System eingestellt hat, bekommt keine Dauerbewegung mehr.
+   Die Pegelanzeige bleibt: sie ist Information, keine Zierde – aber ohne
+   Leuchten und ohne das Driften im Hintergrund. */
+@media (prefers-reduced-motion: reduce){
+  #himmel::after{animation:none}
+  .play.laeuft{animation:none}
+  .kachel.laedt .k-ikon{animation:none;opacity:.55}
+  .blatt{animation:none}
+  .k-pegel i{box-shadow:none}
+}
 </style>
 </head>
 <body>
@@ -387,6 +460,7 @@ input[type=number]{width:90px}
   })();
 </script>
 <div id="himmel"></div>
+<div id="daemmer" aria-hidden="true"></div>
 
 <div class="wrap">
   <header>
@@ -559,6 +633,14 @@ input[type=number]{width:90px}
       </div>
       <button class="knebel" id="sw-einblenden" role="switch" aria-checked="true" aria-label="Sanft einblenden"></button>
     </div>
+    <div class="schalter">
+      <div>
+        <div class="txt">Anzeige abdunkeln</div>
+        <div class="sub">Während der Wiedergabe wird der Bildschirm nach einer Minute ohne
+          Berührung dunkel. Der erste Tipp holt ihn zurück und verstellt dabei nichts.</div>
+      </div>
+      <button class="knebel" id="sw-daemmer" role="switch" aria-checked="true" aria-label="Anzeige abdunkeln"></button>
+    </div>
 
     <h3>Ausblenden am Timer-Ende</h3>
     <div class="feld">
@@ -643,7 +725,7 @@ input[type=number]{width:90px}
     </p>
     <h3>Geschwindigkeit</h3>
     <p class="hinweis">
-      Unter jedem Regler stehen drei Stufen: <b>›</b> langsam, <b>››</b> normal, <b>›››</b> schnell.
+      Unter jedem Regler stehen drei Stufen: <b>langsam</b>, <b>normal</b>, <b>schnell</b>.
       Sie ändern, wie dicht die Ereignisse kommen – wie oft ein Vogel ruft, wie lebhaft das Feuer
       knistert, wie schnell die Grillen zirpen, wie zügig die Wellen laufen. Ein Tipp schaltet weiter.
     </p>
